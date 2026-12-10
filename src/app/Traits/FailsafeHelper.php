@@ -6,6 +6,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use function HulkApps\AppManager\app\deleteAppManagerCache;
 
 trait FailsafeHelper {
 
@@ -487,6 +488,8 @@ trait FailsafeHelper {
                 $discountsUsageLog = DB::connection('app-manager-failsafe')->table('discounts_usage_log')
                     ->where('sync', 0)->where('process_type', 'use-discount')->get()->toArray();
 
+                $synced = false;
+
                 if ($charges) {
                     foreach ($charges as $charge) {
                         $charge = json_decode(json_encode($charge), true);
@@ -498,6 +501,7 @@ trait FailsafeHelper {
                                     'sync' => 1,
                                     'process_type' => null
                                 ]);
+                            $synced = true;
                         }
                     }
                 }
@@ -514,8 +518,14 @@ trait FailsafeHelper {
                                     'sync' => 1,
                                     'process_type' => null
                                 ]);
+                            $synced = true;
                         }
                     }
+                }
+
+                // App Manager doesn't burst the cache for synced records.
+                if ($synced) {
+                    deleteAppManagerCache();
                 }
             }
         }

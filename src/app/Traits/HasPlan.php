@@ -4,14 +4,16 @@ namespace HulkApps\AppManager\app\Traits;
 
 use HulkApps\AppManager\Exception\MissingPlanException;
 use function HulkApps\AppManager\app\appManagerCacheData;
+use function HulkApps\AppManager\app\appManagerShopCacheData;
+use function HulkApps\AppManager\app\appManagerShopCacheKey;
 
 trait HasPlan
 {
     public function hasPlanOld() {
         $shopify_fields = config('app-manager.field_names');
-        $cacheKey = 'app-manager.has_plan_response_' . $this->{$shopify_fields['name']} . '_' . $this->updated_at;
+        $cacheKey = $this->appManagerHasPlanCacheKey($shopify_fields);
 
-        return appManagerCacheData($cacheKey, function () use ($shopify_fields) {
+        return appManagerShopCacheData($cacheKey, function () use ($shopify_fields) {
             if ($this->{$shopify_fields['grandfathered']}) {
                 return true;
             }
@@ -33,17 +35,20 @@ trait HasPlan
         if (!$this->{$shopify_fields['plan_id']}) {
             return false;
         }
-        $cacheKey = 'app-manager.has_plan_response_'.$this->{$shopify_fields['name']} . '_' . $this->updated_at;
+        $cacheKey = $this->appManagerHasPlanCacheKey($shopify_fields);
 
-        return appManagerCacheData($cacheKey, function () use ($shopify_fields) {
+        $hasPlan = appManagerShopCacheData($cacheKey, function () use ($shopify_fields) {
             $response = \AppManager::hasPlan([
                 'grandfathered' => $this->{$shopify_fields['grandfathered']},
                 'shop_domain' => $this->{$shopify_fields['name']},
                 'plan_id' => $this->{$shopify_fields['plan_id']},
                 'trial_activated_at' => $this->{$shopify_fields['trial_activated_at']},
             ]);
-            return $response['has_plan'] ?? false;
+            // Null for an error reply, so it isn't cached.
+            return $response['has_plan'] ?? null;
         });
+
+        return $hasPlan ?? false;
     }
 
     // TODO: checks plan_id only, not trial or charge; features stay after an unpaid trial. Apps should also check hasPlan().
@@ -98,40 +103,73 @@ trait HasPlan
 
     public function getRemainingDays() {
         $shopify_fields = config('app-manager.field_names');
-        $cacheKey = 'app-manager.remaining_days_response_'.$this->{$shopify_fields['name']} . '_' . $this->updated_at;
+        $cacheKey = appManagerShopCacheKey('remaining_days_response', $this->{$shopify_fields['name']}, [
+            $this->{$shopify_fields['plan_id']},
+            $this->{$shopify_fields['trial_activated_at']},
+        ]);
 
-        return appManagerCacheData($cacheKey, function () use ($shopify_fields) {
+        $remaining = appManagerShopCacheData($cacheKey, function () use ($shopify_fields) {
 
             $shop_domain = $this->{$shopify_fields['name']};
 
             $trial_activated_at = $this->{$shopify_fields['trial_activated_at']};
             $plan_id = $this->{$shopify_fields['plan_id']};
             $remaining = \AppManager::getRemainingDays($shop_domain, $trial_activated_at, $plan_id);
+            // Don't cache an error reply, or null for a shop with a plan (an unreadable reply).
+            if (is_array($remaining) || ($remaining === null && !empty($plan_id))) {
+                return null;
+            }
             return is_numeric($remaining) ? (int) $remaining : 0;
         });
+
+        return $remaining ?? 0;
     }
 
     public function getPlanData($planId = null) {
         $shopify_fields = config('app-manager.field_names');
-        $cacheKey = 'app-manager.plan_response_'.$this->{$shopify_fields['name']} . '_' . $this->updated_at;
+        if (!$planId) {
+            $planId = $this->{$shopify_fields['plan_id']};
+        }
+        $cacheKey = appManagerShopCacheKey('plan_response', $this->{$shopify_fields['name']}, [$planId]);
 
-        return appManagerCacheData($cacheKey, function () use ($shopify_fields, $planId) {
-
-            if (!$planId) {
-                $planId = $this->{$shopify_fields['plan_id']};
-            }
-            return \AppManager::getPlan($planId, $this->{$shopify_fields['name']});
+        $reply = null;
+        $plan = appManagerShopCacheData($cacheKey, function () use ($shopify_fields, $planId, &$reply) {
+            $reply = \AppManager::getPlan($planId, $this->{$shopify_fields['name']});
+            // Don't cache error replies, except the fixed one for a shop without a plan.
+            $isError = is_array($reply) && isset($reply['message']) && !isset($reply['id']);
+            return ($isError && !empty($planId)) ? null : $reply;
         });
+
+        return $plan ?? $reply;
     }
 
     public function getChargeData() {
         $shopify_fields = config('app-manager.field_names');
         $shop_domain = $this->{$shopify_fields['name']};
-        $cacheKey = 'app-manager.charges_response_'.$this->{$shopify_fields['name']} . '_' . $this->updated_at;
+        // Plan isn't sent, but a plan change should refetch; optional as this never required it.
+        $planField = $shopify_fields['plan_id'] ?? null;
+        $cacheKey = appManagerShopCacheKey('charges_response', $shop_domain, [
+            $planField ? $this->{$planField} : null,
+        ]);
 
-        return appManagerCacheData($cacheKey, function () use ($shop_domain) {
-            return \AppManager::getCharge($shop_domain);
+        $reply = null;
+        $charges = appManagerShopCacheData($cacheKey, function () use ($shop_domain, &$reply) {
+            $reply = \AppManager::getCharge($shop_domain);
+            // Error replies have no active_charge key: don't cache them.
+            return (is_array($reply) && array_key_exists('active_charge', $reply)) ? $reply : null;
         });
+
+        return $charges ?? $reply;
+    }
+
+    // Shared by hasPlan() and hasPlanOld(), as before.
+    protected function appManagerHasPlanCacheKey(array $shopify_fields): string
+    {
+        return appManagerShopCacheKey('has_plan_response', $this->{$shopify_fields['name']}, [
+            $this->{$shopify_fields['plan_id']},
+            $this->{$shopify_fields['trial_activated_at']},
+            $this->{$shopify_fields['grandfathered']},
+        ]);
     }
 
     public function setDefaultPlan($plan_id = null) {
