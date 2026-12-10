@@ -2,6 +2,31 @@
 
 All notable changes to `appmanager` will be documented in this file
 
+## 3.8.1
+
+Fixes plan and billing answers being fetched again from App Manager every time a
+shop's row is saved. With expiring offline tokens that is every hourly token
+refresh, and each refresh also left old cache entries behind that were never
+read again. No changes are needed in the app.
+
+- `hasPlan()`, `hasPlanOld()`, `getRemainingDays()`, `getPlanData()` and
+  `getChargeData()` are now cached under keys built from the shop domain and
+  the shop fields each one sends to App Manager (plan, trial start date,
+  grandfathered), read through `field_names`, not from `updated_at`. Saving any
+  other column no longer clears them.
+- These answers now expire after a day. Some change with time alone: trial days
+  run out, and promotional discounts and charge discounts start and end.
+  Clearing the cache after a change in App Manager works as before.
+- An error reply from App Manager, such as a rejected API token, is still
+  returned but no longer cached, so one failed call can't stick for a day.
+- The app's cache is now cleared after charges or discount uses saved while
+  App Manager was unreachable are synced to it, so answers cached before the
+  sync are fetched again.
+- `getPlanData($planId)` is now cached per plan. Before, it could return the
+  cached answer for a different plan.
+- Entries cached under the old keys are removed by the next cache burst from
+  App Manager, or by `php artisan cache:clear`.
+
 ## 3.8.0
 
 A built-in token resolver for apps whose authentication is handled by
