@@ -49,6 +49,8 @@ Don't forget to update secret on file `config/app-manager.php`
 
 Use your app's own env names if they differ, for example `env('SHOPIFY_PUBLIC_KEY', '')` and `env('SHOPIFY_PRIVATE_KEY', '')`. Nothing throws if they are missing or wrong: every billing-page request returns 401 and the page shows no plans. A missing secret is reported to your error tracker, and a wrong secret or key logs a warning; each message starts with `App Manager:` and names the setting to fix.
 
+Only Admin session tokens are accepted, the ones App Bridge issues to the embedded admin page. Tokens from the app's checkout or customer account extensions are signed with the same secret but get a 401.
+
 #### 2.Initialize App Features
 According to the example in the file, list all features of the app in `config/plan-features.php`.
 

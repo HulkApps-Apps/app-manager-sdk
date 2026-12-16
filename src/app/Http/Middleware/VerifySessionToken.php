@@ -93,9 +93,27 @@ class VerifySessionToken
             return null;
         }
 
-        $shop = parse_url((string) ($payload['dest'] ?? ''), PHP_URL_HOST);
-        $issuerShop = parse_url((string) ($payload['iss'] ?? ''), PHP_URL_HOST);
-        if (!$shop || $shop !== $issuerShop || !preg_match('/^[a-z0-9][a-z0-9\-]*\.myshopify\.com$/i', $shop)) {
+        return $this->adminTokenShop($payload);
+    }
+
+    /**
+     * Checkout and customer account extensions get session tokens signed with
+     * the same secret and naming the same shop, so a matching host is not
+     * enough: only an Admin token may act for the merchant. Its destination is
+     * the shop's https origin and its issuer that shop's admin, exactly, as
+     * Shopify's own libraries require since their December 2026 fix.
+     */
+    private function adminTokenShop(array $payload): ?string
+    {
+        $dest = $payload['dest'] ?? null;
+        $iss = $payload['iss'] ?? null;
+
+        if (!is_string($dest) || !preg_match('/\Ahttps:\/\/([a-z0-9][a-z0-9\-]*\.myshopify\.com)\/?\z/i', $dest, $matches)) {
+            return null;
+        }
+        $shop = $matches[1];
+
+        if (!is_string($iss) || !in_array($iss, ["https://{$shop}/admin", "{$shop}/admin"], true)) {
             return null;
         }
 

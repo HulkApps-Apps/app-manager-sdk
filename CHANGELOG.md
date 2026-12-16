@@ -2,6 +2,21 @@
 
 All notable changes to `appmanager` will be documented in this file
 
+## 3.8.2
+
+Security fix: the billing-page routes now accept only Admin session tokens.
+Update and redeploy every app on this SDK. No changes are needed in the app.
+
+- Session tokens from the app's checkout and customer account extensions are
+  signed with the same secret and name the same shop. Before, a shopper holding
+  one passed the check, because it only compared the hosts of `iss` and `dest`,
+  and could call `plan/process/{plan_id}` and `active-without-plan` as the
+  merchant: switching to a free plan cancels the merchant's paid subscription.
+- `dest` must now be exactly `https://{shop}.myshopify.com` (a trailing `/` is
+  allowed) and `iss` exactly that shop's admin, `https://{shop}.myshopify.com/admin`,
+  as Shopify's own libraries require since their December 2026 fix. Any other
+  token gets a 401.
+
 ## 3.8.1
 
 Fixes plan and billing answers being fetched again from App Manager every time a
