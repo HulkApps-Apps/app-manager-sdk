@@ -24,6 +24,38 @@ class ChargeController extends Controller
         return 'app-manager:charge-snapshot:' . $shop . ':' . $timestamp;
     }
 
+    // Plans the shop can choose: public plans, its unused custom plans and its current plan.
+    private function findShopPlan($planId, $shopDomain, $activePlanId, $shopifyPlan): ?array
+    {
+        $plans = \AppManager::getPlans($shopDomain, $activePlanId, $shopifyPlan);
+
+        // Strict string match, so "5abc" doesn't match plan 5.
+        return collect(is_array($plans) ? $plans : [])->first(function ($plan) use ($planId) {
+            return is_array($plan) && isset($plan['id']) && (string) $plan['id'] === (string) $planId;
+        });
+    }
+
+    private function planNotAvailableResponse($shopDomain)
+    {
+        // The pricing page may be showing a stale cached list, so clear it.
+        $cacheKey = 'app-manager.plans-' . $shopDomain;
+        try {
+            if (config('app-manager.cache_driver') === 'file') {
+                Cache::forget($cacheKey);
+            } else {
+                Cache::tags('app-manager')->forget($cacheKey);
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        return response()->json([
+            'status' => false,
+            'code' => 'plan_not_available',
+            'message' => 'This plan is not available for your store.',
+        ], 422);
+    }
+
     public function process(Request $request, $plan_id)
     {
 
@@ -38,7 +70,19 @@ class ChargeController extends Controller
 
         if ($shop) {
 
-            $plan = \AppManager::getPlan($plan_id, $request->shop);
+            $listedPlan = $this->findShopPlan($plan_id, $request->shop, $shop->$storePlanField ?? null, $shop->$storeShopifyPlanField ?? null);
+            if ($listedPlan === null) {
+                return $this->planNotAvailableResponse($request->shop);
+            }
+
+            // A fail-safe list means App Manager is down, so don't wait on it again.
+            $plan = !empty($listedPlan['fail_safe_response'])
+                ? \AppManager::preparePlan(['plan_id' => $plan_id, 'shop_domain' => $request->shop])
+                : \AppManager::getPlan($plan_id, $request->shop);
+            if (!is_array($plan) || !isset($plan['price'])) {
+                return $this->planNotAvailableResponse($request->shop);
+            }
+
             if ($plan['price'] == 0 && (!isset($plan['is_external_charge']) || !$plan['is_external_charge'])) {
                 $apiVersion = config('app-manager.shopify_api_version');
 
