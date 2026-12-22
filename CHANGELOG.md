@@ -2,6 +2,24 @@
 
 All notable changes to `appmanager` will be documented in this file
 
+## 3.8.3
+
+Security fix: `plan/process/{plan_id}` now only accepts plans the shop is
+eligible for. Update and redeploy every app on this SDK. No changes are needed
+in the app.
+
+- Before, the route accepted any plan of the app. A merchant could activate a
+  private $0 plan, or a custom plan made for another shop, by calling it with
+  that plan's ID.
+- The plan must now be in the shop's plan list: public plans, unused custom
+  plans assigned to the shop, and its current plan. Anything else, including an
+  unknown or deleted plan or a malformed ID, gets a 422 and nothing is changed.
+  The response is `{"status": false, "code": "plan_not_available", "message": "…"}`,
+  and the shop's cached plan list is cleared so the pricing page's next load is
+  current (for example, after a custom plan expires).
+- The same rules apply when App Manager is unreachable and the SDK uses its
+  fail-safe data.
+
 ## 3.8.2
 
 Security fix: the billing-page routes now accept only Admin session tokens.
