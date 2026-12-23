@@ -4,21 +4,21 @@ All notable changes to `appmanager` will be documented in this file
 
 ## 4.0.0
 
-Completes App Manager's promotional-discount targeting on the charge side, so the
-billing page and the charge stay identical for "fresh install" and per-plan codes.
-No configuration or frontend changes are needed: update the package and clear caches.
-A merchant sees no change unless App Manager has such a discount configured.
+Adds "fresh install" promotional-discount targeting on the charge side, so the billing
+page and the charge stay identical for install-date-targeted discounts. No configuration
+or frontend changes are needed: update the package and clear caches. A merchant sees no
+change unless App Manager has such a discount configured.
 
 - `getPlans`, `getPlan` and `getPromotionalDiscount` now forward the shop's install
   date (`shop_installed_at`), read from `config('app-manager.field_names.created_at')`,
   so App Manager can resolve "fresh install" discounts to the same price the billing
   page shows. When it isn't sent (older apps), install-date discounts stay inactive,
   never mis-charged.
-- The charge now honours a discount code's **per-plan value** (`plan_overrides`): it
-  applies the override for the plan being charged and falls back to the code's single
-  value when there's no override. The captured discount snapshot records the same
-  per-plan value. Older versions charge the single value, so App Manager keeps the
-  billing page and the charge identical on every version.
+- Forward-compatible for **per-plan discount codes** (not yet live): the charge reads a
+  code's per-plan value (`plan_overrides`) when App Manager sends one, and falls back to
+  the code's single value otherwise. App Manager does **not** emit `plan_overrides` yet —
+  codes stay single-value on every SDK/web-component version — so this path is inactive
+  today and simply ships ready for the Phase 2 rollout. No behaviour change now.
 
 ## 3.8.3
 
